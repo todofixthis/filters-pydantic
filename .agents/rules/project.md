@@ -13,7 +13,9 @@ Every module declares `__all__` and imports explicitly, never with a wildcard. T
 - if it subclasses `BaseFilter`, register it as a `filters.extensions` entry point in `pyproject.toml`, named after the class, and assert that it resolves in `test/test_entry_points.py`;
 - document it in `README.rst` and `docs/index.rst`, which hold this project's user docs. todofixthis/filters' docs don't cover this package.
 
-In the template-owned `pyproject.toml`, this project's own content is the entry point, `[project]`'s dependencies, keywords and classifiers, and the RUF012 ignore. Edit them here and keep them through a template-update conflict.
+In the template-owned `pyproject.toml`, this project's own content is the entry point, `[project]`'s dependencies, keywords and classifiers, the RUF012 ignore, and `[tool.uv]`'s `exclude-newer-package`. Edit them here and keep them through a template-update conflict.
+
+`exclude-newer-package` exempts the todofixthis packages this project depends on from uv's 3-day wait for good (ADR 030 in todofixthis/cookiecutter-py), so keep each exemption after its release is 3 days old, despite `AGENTS.md`. Add one for any todofixthis package this project starts depending on.
 
 A forward-reference annotation uses `typing.Optional` or `typing.Union`, never `X | None`: `"ClassName" | None` raises `TypeError` at runtime (`str.__or__`), which Sphinx can't recover from. Put `# Use Optional for Sphinx compat` on the line before the annotation; for a return type, on the line before `) ->`, splitting a one-line signature to make one.
 
