@@ -147,7 +147,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # renovate: datasource=npm depName=renovate
+<<<<<<< before updating
       RENOVATE_VERSION: 45.1.2
+=======
+      RENOVATE_VERSION: 45.3.2
+>>>>>>> after updating
 
     steps:
       - name: Clone repo
