@@ -32,7 +32,9 @@ dependencies = [
     "phx-filters>=4.0.0b1,<5",
     # Not below 2.2: on pydantic 2.0 and 2.1, a validator listed before
     # `FilterField` inside `Annotated` runs before the chain, not after it
-    # (ADR 009).
+    # (ADR 009). CI's `lowest-pydantic` job tests this floor: when this moves,
+    # move its version, and update its note on which Pythons the floor has
+    # wheels for (also in `.agents/rules/project.md`).
     "pydantic>=2.2,<3",
 ]
 
