@@ -40,6 +40,7 @@
 **Files:**
 - Modify: `src/filters_pydantic/_filter_field.py`
 - Modify: `pyproject.toml` (`"pydantic>=2,<3"` → `"pydantic>=2.2,<3"`), then `uv.lock` via `uv lock`
+- Modify: `docs/api.rst`, `docs/conf.py` (the pre-commit hook builds the docs when a `src/*.py` file is staged, and autodoc can't resolve the function's type parameters)
 - Test: `test/test_filter_field.py`
 
 **Interfaces:**
@@ -126,8 +127,10 @@ def test_filter_field_pass_annotated_order_is_positional() -> None:
 def test_filter_field_pass_default_slot_runs_after_annotated_validator() -> None:
     """In the default slot, a ``BeforeValidator`` in the annotation runs before the chain."""
     # Same ``Tap`` and ``tap`` as the test above, with:
-    #     name: Annotated[str, BeforeValidator(tap)] = FilterField(Tap)
+    #     name: Annotated[object, BeforeValidator(tap)] = FilterField(Tap)
     # assert calls == ["validator", "chain"]
+    # The field is ``object`` because ``Tap`` is ``BaseFilter[object]``: mypy
+    # compares the two in the default slot.
 
 
 def test_filter_field_pass_reused_result_shares_one_validator() -> None:
@@ -142,7 +145,7 @@ def test_filter_field_pass_reused_result_shares_one_validator() -> None:
     assert left is right
 ```
 
-Write `test_filter_field_pass_default_slot_runs_after_annotated_validator` out in full; the comment above gives its two differences.
+Write `test_filter_field_pass_default_slot_runs_after_annotated_validator` out in full; the comment above gives its differences. Keep each test docstring on one line of at most 88 columns, shortening the ones above that run over.
 
 Replace `test_filter_field_pass_str_names_the_chain` with:
 
@@ -162,14 +165,14 @@ def test_filter_field_pass_repr_names_the_chain() -> None:
 - [ ] **Step 3: Run the tests to verify they fail**
 
 Run: `cd /Users/phx/Dev/filters-pydantic && uv run pytest test/test_filter_field.py -q 2>&1 | tail -15`
-Expected: the new tests FAIL (`PydanticUserError` or `PydanticSchemaGenerationError` at class creation, since the class is not a valid default). Existing `Annotated` tests still pass.
+Expected: `7 failed, 12 passed`. pydantic accepts today's class instance as a plain default, so the failures are `AssertionError` (4), `TypeError: ... unexpected keyword argument` (2) and `IndexError` (1). `test_filter_field_pass_annotated_order_is_positional` passes already: it pins behaviour that must not change.
 
 - [ ] **Step 4: Implement**
 
 In `src/filters_pydantic/_filter_field.py`:
 
 - Rename the class to `_FilterChainValidator`. Keep `__init__` (with its `None` check and lock), `__get_pydantic_core_schema__`, `_run_filter_chain` and `_apply_filter_chain` as they are. Replace `__str__` with `__repr__` returning `f"FilterField({self.filter_chain})"`. Give the class a one-line summary docstring plus a sentence saying that `FilterField` creates it; move the user-facing explanation to the function.
-- Add the function with these signatures. `FilterCompatible` comes from `filters`; `FieldInfo` from `pydantic.fields`.
+- Add the function with these signatures. Spell the type `f.FilterCompatible`, through the module's existing `import filters as f`; `FieldInfo` comes from `pydantic.fields`.
 
 ```python
 # The overloads claim the chain's output type, as `pydantic.Field` claims its
@@ -186,15 +189,17 @@ def FilterField[T](filter_chain: f.FilterCompatible[T], **field_kwargs: Any) -> 
 def FilterField(filter_chain: f.FilterCompatible[Any], **field_kwargs: Any) -> Any:
 ```
 
-  The body builds `_FilterChainValidator(filter_chain)` and returns `FieldInfo.from_annotation(Annotated[Any, validator, Field(**field_kwargs)])`. That call needs `# type: ignore[arg-type]`, with a comment on the line before: pydantic types the parameter as `type[Any]` but accepts an `Annotated` form at runtime. If ruff reports `N802` for the CapWords function name, add `# noqa: N802` on each `def` line, with a comment before the first saying it matches `pydantic.Field`.
+  The body builds `_FilterChainValidator(filter_chain)` and returns `FieldInfo.from_annotation(Annotated[Any, validator, Field(**field_kwargs)])`. That call needs `# type: ignore[arg-type]`: pydantic types the parameter as `type[Any]` but accepts an `Annotated` form at runtime. mypy reports the error on the argument's line, so wrap the call and put the ignore on the `Annotated[...]` argument's own line, with the why-comment on the line before that argument. ruff's `N802` is not enabled, so the CapWords name needs no `noqa`.
 - Function docstring (Google format): lead with the default-slot form, `name: str = FilterField(f.Required | f.Unicode | f.NotEmpty)`; say `field_kwargs` go to `pydantic.Field`; say the `Annotated` form works too; keep the sentence that the chain runs before pydantic validates the annotated type; `Raises: TypeError` for `None`.
 
-In `pyproject.toml`, change `"pydantic>=2,<3"` to `"pydantic>=2.2,<3"`, then run `cd /Users/phx/Dev/filters-pydantic && uv lock`.
+In `pyproject.toml`, change `"pydantic>=2,<3"` to `"pydantic>=2.2,<3"`, then run `cd /Users/phx/Dev/filters-pydantic && uv lock`. Only the specifier line in `uv.lock` changes.
+
+In `docs/api.rst`, add `.. py:data:: FilterField.T` and `.. py:data:: FilterField.D`, each with `:module: filters_pydantic` and a one-sentence description, beside the existing `PydanticModel.T_model` entry, and widen the comment above it to cover a function's type parameters. In `docs/conf.py`, add `("py:class", "f.FilterCompatible")` to `nitpick_ignore`, with a comment on the line before: the filters inventory lists `FilterCompatible` as `py:type`, and autodoc emits the annotation as a `py:class` reference.
 
 - [ ] **Step 5: Run the checks**
 
-Run: `cd /Users/phx/Dev/filters-pydantic && uv run pytest -q 2>&1 | tail -3 && uv run mypy src test && uv run ruff check && uv run black --check .`
-Expected: all tests pass, with the count above 24; mypy reports `Success`; ruff and black clean.
+Run: `cd /Users/phx/Dev/filters-pydantic && uv run pytest -q 2>&1 | tail -3 && uv run mypy src test && uv run ruff check && uv run black --check . && uv run make -C docs clean >/dev/null && uv run make -C docs html SPHINXOPTS=-W 2>&1 | tail -3`
+Expected: `31 passed`; mypy reports `Success`; ruff and black clean; the docs build ends `build succeeded` with no warnings. If the build still warns about a reference target, fix the `nitpick_ignore` entry or the `py:data` names to match the warning's exact text.
 
 - [ ] **Step 6: Commit**
 
@@ -254,12 +259,12 @@ Run: `cd /Users/phx/Dev/filters-pydantic && uv run mypy src test`
 Expected: `Success`.
 
 Then prove the mechanism: in `src/filters_pydantic/_filter_field.py`, temporarily change the first overload's `default: D` to `default: T` and its return to `-> T`. Run mypy again.
-Expected: an `unused-ignore` error on `bad_default`. Revert the change with `git checkout -- src/filters_pydantic/_filter_field.py` and confirm mypy reports `Success` again.
+Expected: three errors. `unused-ignore` on `bad_default` and on `Rejected.none_default`, and `assert-type` on the `default=None` case. Revert the change with `git checkout -- src/filters_pydantic/_filter_field.py` and confirm mypy reports `Success` again.
 
 - [ ] **Step 3: Run the tests**
 
 Run: `cd /Users/phx/Dev/filters-pydantic && uv run pytest -q 2>&1 | tail -2 && uv run ruff check && uv run black --check .`
-Expected: all pass.
+Expected: `33 passed`; ruff and black clean.
 
 - [ ] **Step 4: Commit**
 
@@ -272,7 +277,7 @@ Run `git status` to catch any related unstaged or untracked files (e.g. lock fil
 **Files:**
 - Modify: `README.rst` (Getting Started through the `filters#175` paragraph; the two `FilterField` mentions in the later sections stay true and stay as they are, apart from any that say "class" or "instance")
 - Modify: `docs/index.rst` (the same passage; it mirrors the README's text, so make the same edits)
-- Check: `docs/api.rst` needs no edit; `automodule` documents the function.
+- Modify: `.agents/rules/project.md` (the `FilterField` bullet under Architecture) and `.agents/skills/phx-filters/SKILL.md` (its `description`, "Attaching a chain to a field" and "Validator ordering"), which both describe `FilterField` as `Annotated` metadata and cite ADR 001
 
 **Interfaces:**
 - Consumes: `FilterField` from Task 1.
@@ -304,24 +309,29 @@ Decisions the prose must carry, in this order:
 6. Thread safety. Keep the existing reasoning and ADR 005 link, converted to the default-slot form:
    - each `FilterField(...)` call owns one lock; "The lock belongs to the `FilterField`" becomes a statement about the call, and "reusing one `Annotated` alias" becomes "reusing one call's result, in an `Annotated` alias or assigned to several fields";
    - "two `FilterField` instances are built from the same chain" becomes "two `FilterField` calls are given the same chain";
-   - the unsafe `Article` example and the macro example use the default slot (`title: str = FilterField(text_chain | f.MaxLength(50))`, `title: str = FilterField(lambda: Text | f.MaxLength(50))`).
+   - reusing one call's result also shares its `default` and other options;
+   - the unsafe `Article` example and the macro example use the default slot (`title: str = FilterField(text_chain | f.MaxLength(50))`, `title: str = FilterField(lambda: Text | f.MaxLength(50))`). Annotate the shared chain, `text_chain: f.FilterChain[str] = f.Unicode | f.Strip`: mypy otherwise types a module-level `|` of two classes as `types.UnionType`, which the default slot reports.
 
 Keep everything else in the passage.
 
-- [ ] **Step 2: Build the docs**
+- [ ] **Step 2: Update the agent-facing docs**
+
+In `.agents/rules/project.md` and `.agents/skills/phx-filters/SKILL.md`, replace the claim that `FilterField` is `Annotated` metadata and not a `Field()` replacement. State instead, citing ADR 009: `FilterField` is a function returning a `FieldInfo`; the default form is `name: str = FilterField(chain, **field_options)`; the `Annotated` form is for a chain whose output pydantic coerces or that is typed wider than the field, and for keeping mypy's required-field check; the validator order differs as item 5 above says; never mutate or subclass a `FieldInfo`. Update the skill's `description` to match ("Annotated placement" becomes "default-slot and Annotated placement"). These are agent-facing: cut to the fewest tokens that keep the meaning.
+
+- [ ] **Step 3: Build the docs**
 
 Run: `cd /Users/phx/Dev/filters-pydantic && uv run make -C docs clean >/dev/null && uv run make -C docs html SPHINXOPTS=-W 2>&1 | tail -3`
-Expected: `build succeeded`, no warnings. Then confirm the function is documented: `rg -c 'FilterField' docs/_build/html/api.html` prints a number above 0.
+Expected: `build succeeded`, no warnings. Then confirm the function is documented: `rg -c 'id="filters_pydantic.FilterField"' docs/_build/html/api.html` prints `1`.
 
-- [ ] **Step 3: Check the examples run**
+- [ ] **Step 4: Check the examples run**
 
 Copy each `FilterField` example from the README into a throwaway file under the session scratchpad and run it with `uv run python`. Expected: the safe examples build and validate; `Person.model_validate({"name": "Phoenix", "age": "42"})` prints `name='Phoenix' age=42`.
 
-- [ ] **Step 4: Spelling**
+- [ ] **Step 5: Spelling**
 
-Run the `phx:nz-english` skill's scan over `README.rst` and `docs/index.rst`, and report what it found.
+Run the `phx:nz-english` skill's scan over `README.rst`, `docs/index.rst` and the two agent-facing files, and report what it found.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 Run `git status` to catch any related unstaged or untracked files (e.g. lock files after dependency changes), then use the `creative-commits` skill.
 
@@ -332,7 +342,7 @@ Run `git status` to catch any related unstaged or untracked files (e.g. lock fil
 - [ ] **Step 1: Full verification**
 
 Run: `cd /Users/phx/Dev/filters-pydantic && uv run tox -p 2>&1 | tail -6 && uv run mypy src test && uv run ruff check && uv run black --check .`
-Expected: every tox environment passes; the rest clean.
+Expected: every tox environment passes; the rest clean. `tox -p` leaves an untracked `.venv` file (11 bytes, naming a tox environment) in the checkout: delete it, and never commit it.
 
 - [ ] **Step 2: Delete this plan**
 
@@ -340,7 +350,7 @@ Run: `cd /Users/phx/Dev/filters-pydantic && git rm docs/superpowers/plans/2026-1
 
 - [ ] **Step 3: Open the PR into `develop`**
 
-Body written to `phx:technical-writing`, covering: the new form, what stops working (`isinstance(x, FilterField)`, `.filter_chain`, `str(FilterField(...))`, `FilterField` as a type annotation, code expecting the validator object), the three limits, and the `pydantic>=2.2` floor. Don't write `Closes #59`: the beta release closes it. A surrogate reviewer reads the README, `docs/index.rst` and the PR body before the PR is opened.
+Body written to `phx:technical-writing`, covering: the new form, what stops working (`isinstance(x, FilterField)`, `.filter_chain`, `str(FilterField(...))`, `FilterField` as a type annotation, code expecting the validator object), the three limits, and the `pydantic>=2.2` floor. Don't write `Closes #59`: the beta release closes it. Before the PR is opened, one surrogate reviewer reads the README, `docs/index.rst` and the PR body as a human reader, and another reads `.agents/rules/project.md` and the `phx-filters` skill from disk as the agent that follows them.
 
 ## Intentional Decisions
 
@@ -349,6 +359,8 @@ Body written to `phx:technical-writing`, covering: the new form, what stops work
 - The work runs in the main checkout on a feature branch, not a linked worktree: the session's native worktree tool acts on a different repository.
 - Whether the release notes call the class-to-function change breaking is left to the release, not this plan.
 - No tox or CI run uses the lowest allowed pydantic. ADR 009 records that as a consequence.
+- The agent-facing docs (`.agents/rules/project.md`, the `phx-filters` skill) change in Task 3, with the code they describe, not as pre-work: until Task 1 lands, the `Annotated` form is the only one that works.
+- Task 2 proves the overload shape fails a negative case by mutation. The sentinel shape is ruled out by the `none_default: str | None` positive case without a mutation step.
 
 ## Self-Review Checklist
 
