@@ -1,8 +1,9 @@
 ---
-status: Accepted
+status: Superseded
 date: 2026-08-29
 scope: [src/filters_pydantic/_filter_field.py]
 summary: FilterField is attached via typing.Annotated metadata and implements __get_pydantic_core_schema__ as a before-validator, translating filters errors into a single ValueError per field.
+superseded-by: 9
 ---
 
 # 001: FilterField as Annotated Metadata

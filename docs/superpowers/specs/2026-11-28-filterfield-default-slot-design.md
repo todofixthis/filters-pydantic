@@ -29,7 +29,10 @@ the chain's output type is concrete (see Limitations).
   `description=...` and so on work.
 - The chain's output type is the call's static return type. That makes an
   annotation the chain can't produce a type error under mypy.
-- `Annotated[int, FilterField(f.Int)]` keeps working, unchanged at runtime.
+- `Annotated[int, FilterField(f.Int)]` keeps working, unchanged at runtime
+  on pydantic 2.2 and later. The floor rises from `pydantic>=2` to
+  `pydantic>=2.2` in `pyproject.toml`: on 2.0 and 2.1 a validator placed
+  before `FilterField` in the annotation would run before the chain.
 - Runtime behaviour is unchanged in both forms: when the chain runs, error
   translation, exception re-raising, and the lock for a shared chain instance
   (ADR 005).
@@ -49,27 +52,36 @@ the chain's output type is concrete (see Limitations).
 The README documents these three:
 
 - **A missing required field isn't caught statically.** pydantic's metaclass
-  names only pydantic's own `Field` as a field specifier. So mypy treats any
+  names only pydantic's own functions as field specifiers. So mypy treats any
   `FilterField(...)` default as a real default, and sees the field as
   optional. pydantic still rejects the omission at runtime ("Field
   required").
-- **A chain whose output type is `Any` gets no mismatch check.** This covers
+- **A chain whose output type is `Any` gets no mismatch check, and the check
+  trusts the type a chain declares.** `f.Unicode` declares `str` and passes
+  `None` through. The `Any` case covers
   `f.Required`, `f.NoOp`, `f.FilterRepeater(...)` and `f.FilterMapper(...)`,
   so `k: list[int] = FilterField(f.FilterRepeater(f.Int))` passes whatever
   the annotation says.
-- **A chain typed wider than the field reports a mismatch that isn't there.**
-  A custom filter typed `BaseFilter[object]` can't sit in the default slot of
-  an `int` field. The escape hatch for this case is the `Annotated` form, where
-  mypy ignores the call's type.
+- **A chain whose output pydantic would coerce, or that is typed wider than
+  the field, reports a mismatch that isn't there.**
+  `when: datetime = FilterField(f.Unicode | f.Strip)` works at runtime,
+  because pydantic coerces the chain's `str`, but mypy reports `[assignment]`.
+  So does a custom filter typed `BaseFilter[object]` in the default slot of an
+  `int` field. The escape hatch for both is the `Annotated` form, where mypy
+  ignores the call's type.
 
 ## Approaches
 
-1. **`FilterField` becomes a function returning `pydantic.Field(**field_kwargs)`,
-   with the chain's validator appended to the `FieldInfo`'s `metadata` (picked).**
-   One callable serves both forms: pydantic merges a `FieldInfo` found in
-   `Annotated` metadata the same way it merges one found in the default slot.
-   A spike on pydantic 2.14.4 confirmed both forms run the chain. The `Annotated`
-   field stayed required, and the default-slot field kept `default=7`.
+1. **`FilterField` becomes a function returning a `FieldInfo` that carries
+   the chain's validator and the `Field()` options (picked).** It builds the
+   `FieldInfo` with
+   `FieldInfo.from_annotation(Annotated[Any, validator, Field(**field_kwargs)])`.
+   It never calls `Field()` and appends to its `metadata`: pydantic's docstring
+   says a `FieldInfo` shouldn't be mutated (ADR 009). One callable serves both
+   forms: pydantic merges a `FieldInfo` found in `Annotated` metadata the same
+   way it merges one found in the default slot. Spikes on pydantic 2.2.1,
+   2.11.9 and 2.14.4 confirmed both forms run the chain. The `Annotated` field
+   stayed required, and the default-slot field kept `default=7`.
 2. **Keep the `FilterField` class for `Annotated`, and add a second callable
    for the default slot.** Same trade-off, but two public names for one job.
    Dropped.
@@ -84,17 +96,22 @@ The README documents these three:
   today.
 - The validator object that implements `__get_pydantic_core_schema__` and holds
   the lock becomes private. It is today's `FilterField` class, renamed.
-- An ADR records the decision before it is implemented. It supersedes ADR 001,
+- ADR 009 records the decision, and wins where this doc disagrees with it.
+  It supersedes ADR 001,
   and restates the parts of ADR 001 that stand: a before-validator, and one
   `ValueError` per field. ADR 005 (serialise a shared chain) still holds, and
-  stays unedited as an accepted ADR. The new ADR notes that the lock now lives
+  stays unedited as an accepted ADR. ADR 009 notes that the lock lives
   on the private validator.
 - The README and the docs lead with the default-slot form, mention that the
   `Annotated` form still works, and document the Limitations above. The
   thread-safety section covers both forms. In the default slot, each
   `FilterField(...)` call makes its own validator and lock, and reusing one
-  call's result across fields shares both, as reusing an `Annotated` alias
-  does today.
+  call's result across fields shares both, and its `default` too. The README
+  needs a default-slot example of the unsafe shape: one chain instance passed
+  to two `FilterField` calls.
+- The two forms order validators differently, and the README says so. In the
+  `Annotated` form, position decides. In the default slot, a `BeforeValidator`
+  in the annotation always runs before the chain. A test pins each order.
 - `filters-pydantic` #59 is closed by the beta release, whose notes cite it.
   Its other items are done already: the v4 dependency is in place (`>=4.0.0a2`),
   and the `misc` ignore on `PydanticModel` has gone. The `__version__` bump
@@ -133,7 +150,9 @@ These are open to correction:
 - **Return type:** the overloads carry the deliberate type lie, the same one
   `pydantic.Field` tells. The implementation is not generic,
   `(filter_chain: FilterCompatible[Any], **field_kwargs: Any) -> Any`, and
-  returns the `FieldInfo` without a cast. A comment on the overloads says
+  returns the `FieldInfo` without a cast. Strict mypy rejects an `Annotated`
+  argument to `from_annotation`, so that call carries a
+  `# type: ignore[arg-type]` with a comment saying why. A comment on the overloads says
   why they claim the chain's output type.
 - **Representation:** the private validator gets a `__repr__` naming its chain,
   in place of `__str__`, because `model_fields` shows each metadata object's
