@@ -17,23 +17,76 @@
         "phx-claude-siat@(?<currentDigest>[0-9a-f]{40})#subdirectory=skills/writing-adrs'[^\\n]*# (?<currentValue>\\d+\\.\\d+\\.\\d+)",
         "phx-claude-siat/blob/(?<currentValue>\\d+\\.\\d+\\.\\d+)/"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Track the workflows' annotated env pins, such as the Renovate validator's (ADR 026 in todofixthis/cookiecutter-py).",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[A-Z0-9_]+: (?<currentValue>\\S+)"
+      ]
     }
   ],
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests",
+    "security:minimumReleaseAgeNpm",
     "security:minimumReleaseAgePypi"
   ],
   "lockFileMaintenance": {
     "automerge": true,
-    "description": "Refresh uv.lock weekly, merging once CI passes, so transitive dependencies reach the project without a direct pin (ADR 013 in todofixthis/cookiecutter-py).",
+    "description": "Refresh uv.lock, and infra/github/.terraform.lock.hcl once committed, weekly, merging once CI passes, so transitive dependencies reach the project without a direct pin (ADR 013 in todofixthis/cookiecutter-py); the Terraform lock needs no plan (ADR 025).",
     "enabled": true
   },
   "packageRules": [
     {
+      "description": "Wait three days before offering any update, so a hijacked release is likely caught first. An update whose source gives no release date is offered with a Dependency Dashboard warning rather than held forever (ADR 030 in todofixthis/cookiecutter-py).",
+      "matchPackageNames": ["*"],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Don't delay lockfile maintenance or updates with no single release, such as pins and rollbacks, as Renovate's own npm and PyPI presets don't (ADR 030 in todofixthis/cookiecutter-py).",
+      "matchUpdateTypes": ["bump", "lockFileMaintenance", "lockfileUpdate", "pin", "replacement", "rollback"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Offer releases from todofixthis's own repos at once (ADR 030 in todofixthis/cookiecutter-py). The package name must be todofixthis's as well as the source URL, since a registry takes the source URL from the publisher's own metadata. Only the datasources listed qualify, so a registry added later stays delayed until someone checks who controls its names.",
+      "matchDatasources": ["git-refs", "git-tags", "github-digest", "github-releases", "github-tags", "pypi"],
+      "matchPackageNames": ["https://github.com/todofixthis/**", "phx-*", "todofixthis/**"],
+      "matchSourceUrls": ["https://github.com/todofixthis/**"],
+      "minimumReleaseAge": null
+    },
+    {
       "description": "Never bump Python: an agent session rotates it with the rotate-python-versions skill, which also removes compat code (ADR 015 in todofixthis/cookiecutter-py).",
       "enabled": false,
       "matchDepNames": ["python"]
+    },
+    {
+      "description": "Never bump the GitHub provider's major: the todofixthis Terraform module owns that constraint, so a new major arrives through a module release (ADR 008 in todofixthis/terraform-github-repository; ADR 025 in todofixthis/cookiecutter-py).",
+      "enabled": false,
+      "matchPackageNames": ["integrations/github"],
+      "matchUpdateTypes": ["major"]
+    },
+    {
+      "automerge": true,
+      "description": "Bump the Renovate validator pin's minor and patch releases monthly, merging once gate passes, since Renovate releases several times a day; a major waits for review (ADR 026 in todofixthis/cookiecutter-py).",
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchDepNames": [
+        "renovate"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "schedule": [
+        "* 0-3 1 * *"
+      ]
     }
-  ]
+  ],
+  "rebaseWhen": "behind-base-branch"
 }

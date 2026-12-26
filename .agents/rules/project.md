@@ -2,7 +2,7 @@
 
 A thin integration layer between [pydantic](https://docs.pydantic.dev/) and phx-filters, in `src/filters_pydantic/`, working in both directions:
 
-- `FilterField` runs a filter chain as a pydantic field's validation. pydantic can't read a field's type from a filter chain, so `FilterField` is attached as `typing.Annotated` metadata beside an ordinary type hint: the hint tells pydantic and type checkers what to expect, and the chain does the validating (ADR 001).
+- `FilterField` runs a filter chain as a pydantic field's validation. It is a function returning a `FieldInfo` that carries the chain's validator, used in a field's default slot (`name: str = FilterField(chain)`) or as `typing.Annotated` metadata. Build that `FieldInfo` with `FieldInfo.from_annotation`; never mutate or subclass a `FieldInfo`, and keep `default` on a type variable of its own (ADR 009).
 - `PydanticModel` runs a pydantic model as a filter in a chain, registered as a `filters.extensions` entry point so it is also `filters.ext.PydanticModel` (ADR 006). `FilterField` is not a filter, so it stays a plain import.
 
 The `phx-filters` skill covers the non-obvious parts of wiring the two together.
@@ -13,7 +13,9 @@ Every module declares `__all__` and imports explicitly, never with a wildcard. T
 - if it subclasses `BaseFilter`, register it as a `filters.extensions` entry point in `pyproject.toml`, named after the class, and assert that it resolves in `test/test_entry_points.py`;
 - document it in `README.rst` and `docs/index.rst`, which hold this project's user docs. todofixthis/filters' docs don't cover this package.
 
-In the template-owned `pyproject.toml`, this project's own content is the entry point, `[project]`'s dependencies, keywords and classifiers, and the RUF012 ignore. Edit them here and keep them through a template-update conflict.
+In the template-owned `pyproject.toml`, this project's own content is the entry point, `[project]`'s dependencies, keywords and classifiers, the RUF012 ignore, and `[tool.uv]`'s `exclude-newer-package`. Edit them here and keep them through a template-update conflict.
+
+`exclude-newer-package` exempts the todofixthis packages this project depends on from uv's 3-day wait for good (ADR 030 in todofixthis/cookiecutter-py), so keep each exemption after its release is 3 days old, despite `AGENTS.md`. Add one for any todofixthis package this project starts depending on.
 
 A forward-reference annotation uses `typing.Optional` or `typing.Union`, never `X | None`: `"ClassName" | None` raises `TypeError` at runtime (`str.__or__`), which Sphinx can't recover from. Put `# Use Optional for Sphinx compat` on the line before the annotation; for a return type, on the line before `) ->`, splitting a one-line signature to make one.
 

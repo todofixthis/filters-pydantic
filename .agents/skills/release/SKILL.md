@@ -41,7 +41,9 @@ Based on the changes, recommend a semver bump:
 Where the latest release and the next version share a pre-release cycle, bump only the pre-release segment (`4.0.0a2` → `4.0.0a3`) unless the developer says otherwise.
 
 ### 5. Gate: breaking changes require a migration guide
-A **breaking change** is anything that makes previously-working code fail — at runtime, or under a type checker. Undocumented behaviour someone relied on still counts; "only a couple of users" measures blast radius, not compatibility. If this release has none, skip to the stop below.
+A **breaking change** is anything that makes previously-working code fail — at runtime, or under a type checker. Undocumented behaviour someone relied on still counts; "only a couple of users" measures blast radius, not compatibility.
+
+A major version bump of a runtime dependency is also breaking: the release moves `[project] dependencies` onto a major the last release didn't require (check `git diff <last-tag>..HEAD -- pyproject.toml`). Dev groups never reach users, so they don't count. The bump counts whether or not our own code changed, because it can conflict with whatever else a user's environment installs. We don't audit which packages those are, or look for a known conflict to justify the label; the bump is the signal. If this release has no breaking change, skip to the stop below.
 
 **First, settle the version.** Step 4 defines minor and patch as *fully backwards-compatible*, so a breaking change in anything but a major contradicts it. When that happens, stop and put it to the developer: bump to major, or keep the smaller bump and record why in an ADR. Neither pick it for them nor draft around it — the answer decides which guide the rest of this step is about, and a release drafted for one version and linked to another ships broken.
 
@@ -49,7 +51,7 @@ A **breaking change** is anything that makes previously-working code fail — at
 
 It must:
 - **cover *this* release's breaking change.** A guide left over from an earlier release satisfies nothing — its existence is what makes this the easy check to fake. A break shipped in a `.3.0` gets its own section in `upgrading_to_v<major>.rst`, headed by the version that introduced it.
-- exist, be listed in the `docs/index.rst` toctree, and be linked from the upgrade-alert listing in **both** `docs/index.rst` and `README.rst` — the two carry the same listing and drift apart easily. The link syntax differs by file: `docs/index.rst` uses a Sphinx `:doc:` role targeting `upgrading_to_v<major>`; `README.rst` uses a relative link to the source, `` `Upgrading to Pydantic Filters v<major> <docs/upgrading_to_v<major>.rst>`_ `` — the `:doc:` role renders as raw text on GitHub, where the README is read.
+- exist, be listed in the `docs/index.rst` toctree, and be linked from the upgrade-alert listing in **both** `docs/index.rst` and `README.rst` — the two carry the same listing and drift apart easily. The link syntax differs by file: `docs/index.rst` uses a Sphinx `:doc:` role targeting `upgrading_to_v<major>`; `README.rst` uses an absolute link to the published page, `` `Upgrading to Pydantic Filters v<major> <https://phx-filters-pydantic.readthedocs.io/en/latest/upgrading_to_v<major>.html>`_ `` — the `:doc:` role renders as raw text on GitHub, where the README is read, and a relative link breaks on PyPI, which renders it too.
 - follow _Writing a Migration Guide_ below.
 
 **If any of that is missing, the release stops here** — write it first.
@@ -70,13 +72,17 @@ Then read the guide and confirm it covers this release's break. No command check
 ## Phase 2 — Publish (after confirmation)
 
 ### 6. Bump version on `develop`
-Edit `__version__` in `src/filters_pydantic/__init__.py`
-directly — Hatch reads the version from there, since `pyproject.toml`
-declares it `dynamic`. Commit the file and push to `develop`.
+On a branch off an up-to-date `develop` (`git checkout develop && git pull`),
+edit `__version__` in `src/filters_pydantic/__init__.py` directly — Hatch
+reads the version from there, since `pyproject.toml` declares it `dynamic`.
+Commit the file, push the branch and open a pull request into `develop`: a
+ruleset requiring pull requests rejects a direct push.
+**Stop here. Wait for the user to confirm the PR is merged before continuing**,
+so the release PR carries the bump.
 
 ### 7. Open release PR
 ```bash
-gh pr create --base main --title "Release v<version>" --body-file release-<version>.md
+gh pr create --base main --head develop --title "Release v<version>" --body-file release-<version>.md
 ```
 **Stop here. Wait for the user to confirm the PR is merged before continuing.**
 
@@ -113,36 +119,56 @@ the version dynamic and does not carry it.
 shasum -a 256 dist/phx_filters_pydantic-* >> release-<version>.md
 ```
 
-**b. GPG-sign the build artefacts and the notes, publishing the signing key's fingerprint.** Run this as one command, since each part needs the variables the one before it sets:
+**b. GPG-sign the build artefacts and the notes, publishing the signing key's fingerprint.** Run this as one command, since each part needs the variables the one before it sets. It runs in a subshell, so each failure exits non-zero after one ❌ line saying where:
 ```bash
-GPG_KEY=$(git config user.email)
+(
 pkg=dist/phx_filters_pydantic
+gpg_url=https://github.com/todofixthis.gpg
+# Removes any copy signed by an earlier run, so a failed run leaves none
+rm -f release-<version>.md.asc
+
+# RELEASE_GPG_KEY where set; else the key git signs with, where git signs with
+# GPG; else gpg's pick of the keys under the commit email. Under gpg.format ssh
+# or x509, user.signingkey names a key of another kind
+GPG_KEY=$(git config user.email)
+case "$(git config gpg.format)" in
+  '' | openpgp) GPG_KEY=$(git config user.signingkey || echo "$GPG_KEY") ;;
+esac
+GPG_KEY=${RELEASE_GPG_KEY:-$GPG_KEY}
+
 # --yes overwrites signatures left by an earlier, interrupted run
-for f in "$pkg"-*.whl "$pkg"-*.tar.gz; do gpg --yes --local-user "$GPG_KEY" --detach-sign "$f"; done
+for f in "$pkg"-*.whl "$pkg"-*.tar.gz; do
+  gpg --yes --local-user "$GPG_KEY" --detach-sign "$f" \
+    || { echo "❌ Couldn't sign $f with key '$GPG_KEY'"; exit 1; }
+done
 
 # The primary-key fingerprint of the key that signed, read from a signature,
-# since several keys can share one email address
+# since several keys can share one email address. Fields are cut rather than
+# read with awk: Claude Code replaces a dollar sign and digit in a skill invoked
+# with arguments, which would rewrite awk's field references
 sig=$(ls "$pkg"-*.whl.sig | head -n 1)
-GPG_FINGERPRINT=$(gpg --status-fd 1 --verify "$sig" "${sig%.sig}" 2>/dev/null | awk '$2 == "VALIDSIG" {print $12}')
+GPG_FINGERPRINT=$(gpg --status-fd 1 --verify "$sig" "${sig%.sig}" 2>/dev/null | grep '^\[GNUPG:\] VALIDSIG ' | cut -d' ' -f12)
+[ -n "$GPG_FINGERPRINT" ] || { echo "❌ Couldn't verify $sig"; exit 1; }
 
 # Users import the key from GitHub, so it must be published there
-if curl -fsSL https://github.com/todofixthis.gpg \
+published=$(curl -fsSL "$gpg_url") \
+  || { echo "❌ Couldn't fetch $gpg_url"; exit 1; }
+printf '%s\n' "$published" \
   | gpg --show-keys --with-colons \
-  | awk -F: '$1 == "fpr" {print $10}' \
-  | grep -qx "$GPG_FINGERPRINT"; then
-  # Removes any copy signed by an earlier run, so a failed signing leaves none
-  rm -f release-<version>.md.asc
-  # Writes release-<version>.md.asc
-  sed -i.bak "s/<fingerprint>/$GPG_FINGERPRINT/" release-<version>.md \
-    && rm release-<version>.md.bak \
-    && gpg --yes --local-user "$GPG_KEY" --clearsign release-<version>.md \
-    && echo "✅ Signed with $GPG_FINGERPRINT, published on GitHub" \
-    || echo "❌ Couldn't fill in or sign release-<version>.md"
-else
-  echo "❌ Signing key '$GPG_FINGERPRINT' isn't published at https://github.com/todofixthis.gpg"
-fi
+  | grep '^fpr:' | cut -d: -f10 \
+  | grep -qx "$GPG_FINGERPRINT" \
+  || { echo "❌ Signing key '$GPG_FINGERPRINT' isn't published at $gpg_url"; exit 1; }
+
+# Fills in the fingerprint, then writes release-<version>.md.asc with the key
+# just checked
+sed -i.bak "s/<fingerprint>/$GPG_FINGERPRINT/" release-<version>.md \
+  && rm release-<version>.md.bak \
+  && gpg --yes --local-user "$GPG_FINGERPRINT" --clearsign release-<version>.md \
+  || { echo "❌ Couldn't fill in or sign release-<version>.md"; exit 1; }
+echo "✅ Signed with $GPG_FINGERPRINT, published on GitHub"
+)
 ```
-On ❌, stop and pass the message on to the developer. If the signing key isn't published, users couldn't verify the release, since they import the key from that URL; that message names the fingerprint, which is empty if signing failed or GitHub couldn't be reached. Once it's fixed, re-run this step alone: step a has already added the checksums.
+On a non-zero exit, stop and pass the ❌ line on to the developer. Users import the key from that GitHub URL, so a release signed with an unpublished key can't be verified. Where gpg picked an unpublished key from several under one email, ask the developer for the published key's fingerprint, and re-run with `RELEASE_GPG_KEY=<fingerprint>` on its own line before the `(`. Once it's fixed, re-run this step alone: step a has already added the checksums.
 
 **c. Build the release body** — concatenate the notes and the signed copy:
 ```
@@ -199,13 +225,6 @@ For every issue referenced in the release notes, close it with a comment:
 ```bash
 gh issue close <number> --comment "Implemented in [v<version>](https://github.com/todofixthis/filters-pydantic/releases/tag/<version>)."
 ```
-
-### 15. Rebase `develop` onto `main`
-```bash
-git rebase origin/main
-git push
-```
-Because `develop` now contains all of `main`'s commits, the histories no longer diverge and a regular (non-force) push succeeds.
 
 ---
 
@@ -273,7 +292,7 @@ A filled-in breaking changes alert:
 - Technical details of how something works internally
 - Configuration consolidation (unless it changes developer-facing behaviour)
 - Code organisation changes
-- Dependency updates (include only if resolving a critical or high-severity vulnerability)
+- Dependency updates (include only if resolving a critical or high-severity vulnerability, or a major bump to a runtime dependency, which is a breaking change)
 - Improvements to coding agent instructions
 
 **Always omit**
@@ -284,7 +303,7 @@ A filled-in breaking changes alert:
 
 ## Writing a Migration Guide
 
-`docs/upgrading_to_v<major>.rst`. It stays unreachable until wired into three slots: the `docs/index.rst` toctree, and the upgrade-alert listing in **both** `docs/index.rst` and `README.rst`. The two listings (one bullet per major upgrade) drift apart easily — add the bullet to each, or the README goes stale. Their link syntax differs: `docs/index.rst` uses a Sphinx `:doc:` role targeting `upgrading_to_v<major>`; `README.rst` uses a relative link to the source, `` `Upgrading to Pydantic Filters v<major> <docs/upgrading_to_v<major>.rst>`_ `` — `:doc:` renders as raw text on GitHub, where the README is read.
+`docs/upgrading_to_v<major>.rst`. It stays unreachable until wired into three slots: the `docs/index.rst` toctree, and the upgrade-alert listing in **both** `docs/index.rst` and `README.rst`. The two listings (one bullet per major upgrade) drift apart easily — add the bullet to each, or the README goes stale. Their link syntax differs: `docs/index.rst` uses a Sphinx `:doc:` role targeting `upgrading_to_v<major>`; `README.rst` uses an absolute link to the published page, `` `Upgrading to Pydantic Filters v<major> <https://phx-filters-pydantic.readthedocs.io/en/latest/upgrading_to_v<major>.html>`_ `` — `:doc:` renders as raw text on GitHub, where the README is read, and a relative link breaks on PyPI, which renders it too.
 
 One page covers a whole major line: the move onto it, and any break shipped later within it. Say so in the opening paragraph — someone already on the new major has no reason to guess that "Upgrading to Pydantic Filters v<major>" is where a later break within it is written down. Breaks after the major boundary get their own `Changes in v<version>` section; the major boundary itself is the page's main content.
 
@@ -301,6 +320,8 @@ Then add what the fix leads them into next:
 
 - **Second-order traps.** A fix that lands people in a subtler failure needs that failure documented beside it, with its error text.
 - **Facts stranded in ADRs.** ADRs are not in the toctree and readers never see them. If an ADR holds the only explanation of something a migrating developer needs, the guide is where it goes.
+
+For a runtime dependency's major bump, name the dependency and the old and new majors, and show the resolver's error for a conflicting pin. Don't list which packages might conflict.
 
 Verify every code sample and every error message by running it.
 
