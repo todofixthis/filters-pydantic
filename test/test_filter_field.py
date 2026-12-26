@@ -7,6 +7,7 @@ from typing import Annotated
 import filters as f
 import pytest
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError
+from pydantic.dataclasses import dataclass
 
 from filters_pydantic import FilterField
 
@@ -303,3 +304,73 @@ def test_filter_field_pass_reused_result_shares_one_validator() -> None:
 
     left, right = (Pair.model_fields[name].metadata[0] for name in ("left", "right"))
     assert left is right
+
+
+def test_filter_field_fail_ellipsis_default_is_required() -> None:
+    """``default=...`` leaves the field required, as it does for ``pydantic.Field``."""
+
+    class Contact(BaseModel):
+        name: str = FilterField(f.Unicode, default=...)
+
+    assert Contact.model_fields["name"].is_required()
+    with pytest.raises(ValidationError) as exc_info:
+        Contact.model_validate({})
+
+    assert exc_info.value.errors()[0]["type"] == "missing"
+
+
+def test_filter_field_pass_default_factory_skips_chain() -> None:
+    """A ``default_factory`` supplies the value without running the chain on it."""
+
+    class Boom(f.BaseFilter[list[int]]):
+        def _apply(self, value: object) -> list[int]:
+            raise RuntimeError("boom")
+
+    class Config(BaseModel):
+        ports: list[int] = FilterField(Boom, default_factory=lambda: [80])
+
+    assert Config.model_validate({}).ports == [80]
+
+
+def test_filter_field_pass_validate_default_runs_chain() -> None:
+    """With ``validate_default``, the chain runs on the default too."""
+
+    class Contact(BaseModel):
+        name: str = FilterField(
+            f.Unicode | f.Strip, default="  Phoenix  ", validate_default=True
+        )
+
+    assert Contact.model_validate({}).name == "Phoenix"
+
+
+def test_filter_field_pass_annotated_default_in_call() -> None:
+    """A ``default`` given in the call applies in the ``Annotated`` form too."""
+
+    class Profile(BaseModel):
+        nickname: Annotated[str | None, FilterField(f.Unicode, default=None)]
+
+    assert Profile.model_validate({}).nickname is None
+    assert Profile.model_validate({"nickname": "Nix"}).nickname == "Nix"
+
+
+def test_filter_field_pass_nested_in_list() -> None:
+    """A chain nested in a ``list`` item's ``Annotated`` runs on every item."""
+
+    class Tags(BaseModel):
+        names: list[Annotated[str, FilterField(f.Unicode | f.Strip)]]
+
+    assert Tags.model_validate({"names": [" a ", "b "]}).names == ["a", "b"]
+
+
+def test_filter_field_pass_pydantic_dataclass() -> None:
+    """A pydantic dataclass runs the chain for a default-slot field."""
+
+    @dataclass
+    class Point:
+        y: int
+        x: int = FilterField(f.Int)
+
+    # mypy reads ``x`` as ``int``; the chain is what accepts a string.
+    point = Point(y=2, x="1")  # type: ignore[arg-type]
+
+    assert point.x == 1

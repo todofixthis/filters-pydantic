@@ -1,6 +1,7 @@
 """Applies a phx-filters chain to a pydantic model field."""
 
 import threading
+from types import EllipsisType
 from typing import Annotated, Any, overload
 
 import filters as f
@@ -100,7 +101,12 @@ class _FilterChainValidator:
 # its default's, so that a type checker compares it with the field's
 # annotation. ``default`` has a type variable of its own: typed as ``T``,
 # either the checker solves ``T`` from the default, or ``**field_kwargs``
-# swallows a rejected one (ADR 009).
+# swallows a rejected one (ADR 009). ``...`` gets an overload of its own, ahead
+# of that one: it marks the field as required, so it is no part of the type.
+@overload
+def FilterField[T](
+    filter_chain: f.FilterCompatible[T], *, default: EllipsisType, **field_kwargs: Any
+) -> T: ...
 @overload
 def FilterField[T, D](
     filter_chain: f.FilterCompatible[T], *, default: D, **field_kwargs: Any
@@ -110,7 +116,7 @@ def FilterField[T](filter_chain: f.FilterCompatible[T], **field_kwargs: Any) -> 
 def FilterField(filter_chain: f.FilterCompatible[Any], **field_kwargs: Any) -> Any:
     """Runs a filters chain as a pydantic field's validation logic.
 
-    Use it where ``pydantic.Field`` goes, as the field's default:
+    Use it where ``pydantic.Field`` goes, as the field's default::
 
         name: str = FilterField(f.Required | f.Unicode | f.NotEmpty)
 
@@ -119,7 +125,7 @@ def FilterField(filter_chain: f.FilterCompatible[Any], **field_kwargs: Any) -> A
     the chain's output type with the annotation.
 
     It also works as ``Annotated`` metadata, where a type checker makes no
-    such comparison:
+    such comparison::
 
         Name = Annotated[str, FilterField(f.Required | f.Unicode | f.NotEmpty)]
 
@@ -127,7 +133,8 @@ def FilterField(filter_chain: f.FilterCompatible[Any], **field_kwargs: Any) -> A
         filter_chain: Applied to the incoming value before pydantic
             validates it against the field's annotated type.
         **field_kwargs: Passed to ``pydantic.Field``, e.g. ``default`` or
-            ``description``.
+            ``description``. Give ``default`` by keyword: unlike
+            ``pydantic.Field``, ``FilterField`` takes no positional default.
 
     Returns:
         A ``pydantic.fields.FieldInfo`` carrying the chain's validator.

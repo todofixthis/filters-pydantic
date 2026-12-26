@@ -43,7 +43,13 @@ field can have a default, a description, or a constraint on the chain's output::
    class Config(BaseModel):
        retries: int = FilterField(f.Int | f.Min(0), default=3, le=10)
 
-pydantic uses a default as it is, without running the chain on it.
+pydantic uses a default as it is, without running the chain on it, unless the
+field or the model sets ``validate_default``. Give the default by keyword:
+unlike ``pydantic.Field``, ``FilterField`` takes no positional default.
+
+In a pydantic dataclass, a field with no default can't follow a ``FilterField``
+field, as with ``pydantic.Field``. List it first, pass ``kw_only=True`` to the
+dataclass decorator, or use the ``Annotated`` form.
 
 mypy compares the chain's output type with the field's type hint, and reports a
 field whose chain can't produce that type::
@@ -132,7 +138,11 @@ copying them::
        title: str = FilterField(text_chain | f.MaxLength(50))
        body: str = FilterField(text_chain | f.MaxLength(2000))
 
-For those cases, or for an expensive chain (I/O, a slow computation) under
+``text_chain`` needs its type hint. Without one, mypy reads two filter classes
+joined by ``|`` and assigned to a variable as a union of two types, not a
+chain, and rejects the variable wherever a chain is expected.
+
+For the unsafe cases above, or for an expensive chain (I/O, a slow computation) under
 concurrent load, pass a zero-argument callable that builds every filter each time
 it runs. A filter class counts as one, as in ``FilterField(f.Unicode)``. Each
 validation then gets its own independent chain and skips the lock entirely.

@@ -17,6 +17,8 @@ In the template-owned `pyproject.toml`, this project's own content is the entry 
 
 `exclude-newer-package` exempts the todofixthis packages this project depends on from uv's 3-day wait for good (ADR 030 in todofixthis/cookiecutter-py), so keep each exemption after its release is 3 days old, despite `AGENTS.md`. Add one for any todofixthis package this project starts depending on.
 
+`.github/workflows/project.yml`'s `lowest-pydantic` job runs the suite on the pydantic floor. Where the job fails, make the change work on the floor: raising the floor is the maintainer's call, and changes ADR 009. When the pydantic floor in `pyproject.toml` moves, move the job's `LOWEST_PYDANTIC_VERSION` with it. When the oldest supported Python moves, move the job's `LOWEST_PYTHON_VERSION`, unless the pydantic floor has no wheels for that Python: pydantic 2.2 has none from Python 3.13 (2.8 is the first with them), so dropping Python 3.12 means raising the floor too, and you stop and ask the maintainer.
+
 A forward-reference annotation uses `typing.Optional` or `typing.Union`, never `X | None`: `"ClassName" | None` raises `TypeError` at runtime (`str.__or__`), which Sphinx can't recover from. Put `# Use Optional for Sphinx compat` on the line before the annotation; for a return type, on the line before `) ->`, splitting a one-line signature to make one.
 
 ## Tests

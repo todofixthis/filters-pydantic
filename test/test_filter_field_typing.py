@@ -17,6 +17,8 @@ class Accepted(BaseModel):
     chained: str = FilterField(f.Unicode | f.Strip)
     with_default: int = FilterField(f.Int, default=3)
     none_default: str | None = FilterField(f.Unicode, default=None)
+    # ``...`` marks the field as required, so it adds nothing to the type.
+    ellipsis_default: int = FilterField(f.Int, default=...)
     # A chain typed ``Any`` gets no check, whatever the annotation says.
     untyped: list[int] = FilterField(f.FilterRepeater(f.Int))
     # mypy ignores ``Annotated`` metadata, so a field that relies on
@@ -35,6 +37,7 @@ def test_filter_field_typing_return_types() -> None:
     assert_type(FilterField(f.Int), int)
     assert_type(FilterField(f.Unicode | f.Strip), str)
     assert_type(FilterField(f.Int, default=None), int | None)
+    assert_type(FilterField(f.Int, default=...), int)
 
 
 def test_filter_field_typing_rejected_models_still_build() -> None:
