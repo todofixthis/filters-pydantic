@@ -198,7 +198,7 @@ In `docs/api.rst`, add `.. py:data:: FilterField.T` and `.. py:data:: FilterFiel
 
 - [ ] **Step 5: Run the checks**
 
-Run: `cd /Users/phx/Dev/filters-pydantic && uv run pytest -q 2>&1 | tail -3 && uv run mypy src test && uv run ruff check && uv run black --check . && uv run make -C docs clean >/dev/null && uv run make -C docs html SPHINXOPTS=-W 2>&1 | tail -3`
+Run: `cd /Users/phx/Dev/filters-pydantic && uv run pytest -q 2>&1 | tail -3 && uv run mypy src test && uv run ruff check && uv run black --check . && uv run make -C docs clean >/dev/null && uv run make -C docs html SPHINXOPTS=-W 2>&1 | rg 'build (succeeded|finished)'`
 Expected: `31 passed`; mypy reports `Success`; ruff and black clean; the docs build ends `build succeeded` with no warnings. If the build still warns about a reference target, fix the `nitpick_ignore` entry or the `py:data` names to match the warning's exact text.
 
 - [ ] **Step 6: Commit**
@@ -320,8 +320,8 @@ In `.agents/rules/project.md` and `.agents/skills/phx-filters/SKILL.md`, replace
 
 - [ ] **Step 3: Build the docs**
 
-Run: `cd /Users/phx/Dev/filters-pydantic && uv run make -C docs clean >/dev/null && uv run make -C docs html SPHINXOPTS=-W 2>&1 | tail -3`
-Expected: `build succeeded`, no warnings. Then confirm the function is documented: `rg -c 'id="filters_pydantic.FilterField"' docs/_build/html/api.html` prints `1`.
+Run: `cd /Users/phx/Dev/filters-pydantic && uv run make -C docs clean >/dev/null && uv run make -C docs html SPHINXOPTS=-W 2>&1 | rg 'build (succeeded|finished)'`
+Expected: `build succeeded`, no warnings. Then confirm the function is documented: `cd /Users/phx/Dev/filters-pydantic && rg -c -U '<dl class="py function">\s*<dt class="sig sig-object py" id="filters_pydantic.FilterField">' docs/_build/html/api.html` prints `1`.
 
 - [ ] **Step 4: Check the examples run**
 

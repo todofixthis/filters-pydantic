@@ -30,7 +30,7 @@ classifiers = [
 ]
 dependencies = [
     "phx-filters>=4.0.0a2,<5",
-    "pydantic>=2,<3",
+    "pydantic>=2.2,<3",
 ]
 
 [project.entry-points."filters.extensions"]
