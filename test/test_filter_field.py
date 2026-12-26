@@ -226,7 +226,7 @@ def test_filter_field_fail_default_slot_field_is_required() -> None:
 
 
 def test_filter_field_pass_default_skips_chain() -> None:
-    """A default makes the field optional and is returned without running the chain."""
+    """A default makes the field optional, and skips the chain when it is used."""
 
     class Boom(f.BaseFilter[int]):
         def _apply(self, value: object) -> int:
