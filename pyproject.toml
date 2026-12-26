@@ -30,7 +30,10 @@ classifiers = [
 ]
 dependencies = [
     "phx-filters>=4.0.0a2,<5",
-    "pydantic>=2,<3",
+    # Not below 2.2: on pydantic 2.0 and 2.1, a validator listed before
+    # `FilterField` inside `Annotated` runs before the chain, not after it
+    # (ADR 009).
+    "pydantic>=2.2,<3",
 ]
 
 [project.entry-points."filters.extensions"]

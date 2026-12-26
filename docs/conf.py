@@ -40,7 +40,9 @@ language = "en-nz"
 # own: keep them through a template-update conflict (see
 # https://github.com/todofixthis/cookiecutter-py/blob/main/docs/adr/024-fail-generated-docs-builds-on-unresolved-cross-references.md).
 nitpicky = True
-nitpick_ignore: list[tuple[str, str]] = []
+# The filters inventory lists ``FilterCompatible`` as ``py:type``, and autodoc
+# emits the annotation as a ``py:class`` reference.
+nitpick_ignore: list[tuple[str, str]] = [("py:class", "f.FilterCompatible")]
 
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output

@@ -6,7 +6,7 @@ from typing import Annotated
 
 import filters as f
 import pytest
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError
 
 from filters_pydantic import FilterField
 
@@ -117,15 +117,16 @@ def test_filter_field_fail_joins_multiple_chain_errors() -> None:
     assert "y: This value is required." in error["msg"]
 
 
-def test_filter_field_pass_str_names_the_chain() -> None:
-    """``str()`` names the wrapped chain, since the default object repr
-    pydantic shows in ``model_fields[...].metadata`` identifies nothing
-    about what actually validates the field.
-    """
-    field = FilterField(f.Required | f.Unicode | f.NotEmpty)
+def test_filter_field_pass_repr_names_the_chain() -> None:
+    """A field's ``repr`` names the chain, which pydantic shows from its metadata."""
 
-    assert "Required" in str(field)
-    assert "NotEmpty" in str(field)
+    class Contact(BaseModel):
+        name: str = FilterField(f.Required | f.Unicode | f.NotEmpty)
+
+    field_repr = repr(Contact.model_fields["name"])
+    assert "FilterField(" in field_repr
+    assert "Required" in field_repr
+    assert "NotEmpty" in field_repr
 
 
 def test_filter_field_fail_propagates_unexpected_exception() -> None:
@@ -199,3 +200,106 @@ def test_filter_field_pass_concurrent_validation_does_not_corrupt_other_calls() 
 
     for index, passed in results:
         assert passed == (index % 2 == 0), f"input {index} got the wrong result"
+
+
+def test_filter_field_pass_default_slot_applies_chain() -> None:
+    """A chain given in the default slot transforms the field's value."""
+
+    class Contact(BaseModel):
+        name: str = FilterField(f.Unicode | f.Strip)
+
+    assert Contact.model_validate({"name": "  Phoenix  "}).name == "Phoenix"
+
+
+def test_filter_field_fail_default_slot_field_is_required() -> None:
+    """A default-slot field with no default is required at runtime."""
+
+    class Contact(BaseModel):
+        name: str = FilterField(f.Unicode)
+
+    assert Contact.model_fields["name"].is_required()
+    with pytest.raises(ValidationError) as exc_info:
+        Contact.model_validate({})
+
+    (error,) = exc_info.value.errors()
+    assert error["type"] == "missing"
+
+
+def test_filter_field_pass_default_skips_chain() -> None:
+    """A default makes the field optional, and skips the chain when it is used."""
+
+    class Boom(f.BaseFilter[int]):
+        def _apply(self, value: object) -> int:
+            raise RuntimeError("boom")
+
+    class Config(BaseModel):
+        retries: int = FilterField(Boom, default=3)
+
+    assert Config.model_validate({}).retries == 3
+
+
+def test_filter_field_fail_default_slot_passes_field_options() -> None:
+    """A ``Field()`` option given to ``FilterField`` constrains the chain's output."""
+
+    class Config(BaseModel):
+        retries: int = FilterField(f.Int | f.Min(0), le=10, description="Attempts")
+
+    assert Config.model_fields["retries"].description == "Attempts"
+    with pytest.raises(ValidationError):
+        Config.model_validate({"retries": 11})
+
+
+def test_filter_field_pass_annotated_order_is_positional() -> None:
+    """In ``Annotated``, a validator listed before ``FilterField`` runs after it."""
+    calls: list[str] = []
+
+    class Tap(f.BaseFilter[object]):
+        def _apply(self, value: object) -> object:
+            calls.append("chain")
+            return value
+
+    def tap(value: object) -> object:
+        calls.append("validator")
+        return value
+
+    class Widget(BaseModel):
+        name: Annotated[str, BeforeValidator(tap), FilterField(Tap)]
+
+    Widget.model_validate({"name": "x"})
+
+    assert calls == ["chain", "validator"]
+
+
+def test_filter_field_pass_default_slot_runs_after_annotated_validator() -> None:
+    """In the default slot, an annotation's ``BeforeValidator`` runs first."""
+    calls: list[str] = []
+
+    class Tap(f.BaseFilter[object]):
+        def _apply(self, value: object) -> object:
+            calls.append("chain")
+            return value
+
+    def tap(value: object) -> object:
+        calls.append("validator")
+        return value
+
+    # The field is ``object`` because ``Tap`` is ``BaseFilter[object]``: mypy
+    # compares the chain's output type with the annotation in the default slot.
+    class Widget(BaseModel):
+        name: Annotated[object, BeforeValidator(tap)] = FilterField(Tap)
+
+    Widget.model_validate({"name": "x"})
+
+    assert calls == ["validator", "chain"]
+
+
+def test_filter_field_pass_reused_result_shares_one_validator() -> None:
+    """One ``FilterField`` result on two fields gives both the same validator."""
+    shared = FilterField(f.Int)
+
+    class Pair(BaseModel):
+        left: int = shared
+        right: int = shared
+
+    left, right = (Pair.model_fields[name].metadata[0] for name in ("left", "right"))
+    assert left is right

@@ -2,7 +2,7 @@
 
 A thin integration layer between [pydantic](https://docs.pydantic.dev/) and phx-filters, in `src/filters_pydantic/`, working in both directions:
 
-- `FilterField` runs a filter chain as a pydantic field's validation. pydantic can't read a field's type from a filter chain, so `FilterField` is attached as `typing.Annotated` metadata beside an ordinary type hint: the hint tells pydantic and type checkers what to expect, and the chain does the validating (ADR 001).
+- `FilterField` runs a filter chain as a pydantic field's validation. It is a function returning a `FieldInfo` that carries the chain's validator, used in a field's default slot (`name: str = FilterField(chain)`) or as `typing.Annotated` metadata. Build that `FieldInfo` with `FieldInfo.from_annotation`; never mutate or subclass a `FieldInfo`, and keep `default` on a type variable of its own (ADR 009).
 - `PydanticModel` runs a pydantic model as a filter in a chain, registered as a `filters.extensions` entry point so it is also `filters.ext.PydanticModel` (ADR 006). `FilterField` is not a filter, so it stays a plain import.
 
 The `phx-filters` skill covers the non-obvious parts of wiring the two together.
