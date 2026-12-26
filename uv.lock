@@ -1062,7 +1062,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "phx-filters", specifier = ">=4.0.0a2,<5" },
+    { name = "phx-filters", specifier = ">=4.0.0b1,<5" },
     { name = "pydantic", specifier = ">=2.2,<3" },
 ]
 
