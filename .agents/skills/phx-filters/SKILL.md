@@ -1,6 +1,6 @@
 ---
 name: phx-filters
-description: Use when writing or debugging phx-filters integrations in this project — FilterField running a chain inside a pydantic field, or PydanticModel running a model inside a chain — covers Annotated placement, validator ordering, and error-message shape in both directions.
+description: Use when writing or debugging phx-filters integrations in this project — FilterField running a chain inside a pydantic field, or PydanticModel running a model inside a chain — covers default-slot and Annotated placement, validator ordering, and error-message shape in both directions.
 ---
 
 # Working with phx-filters
@@ -14,25 +14,48 @@ prose docs) or its `writing_filters`/`complex_filters` guides at
 
 ## Attaching a chain to a field
 
-`FilterField` is `Annotated` metadata, not a `Field()` replacement — give the
-field its real type, and add the chain alongside it:
+`FilterField` is a function returning a `FieldInfo` (ADR 009). Default to
+the default slot, where it takes `pydantic.Field`'s options and mypy compares
+the chain's output type with the annotation:
 
 ```python
-name: Annotated[str, FilterField(f.Required | f.Unicode | f.NotEmpty)]
+name: str = FilterField(f.Required | f.Unicode | f.NotEmpty)
+retries: int = FilterField(f.Int | f.Min(0), default=3, le=10)
 ```
 
-It composes with other `Annotated` metadata in the same slot, e.g.
-`pydantic.Field()`:
+Use the `Annotated` form instead where mypy reports `[assignment]` on a field
+that works: a chain whose output pydantic coerces (`f.Unicode` on a `datetime`
+field), or a chain typed wider than the field. Use it too where mypy must
+report a missing required field: in the default slot mypy reads every
+`FilterField(...)` as a default.
 
 ```python
-retries: Annotated[int, FilterField(f.Int | f.Min(0)), Field(ge=0)] = 3
+when: Annotated[datetime, FilterField(f.Unicode | f.Strip)]
+retries: Annotated[int, FilterField(f.Int | f.Min(0), le=10)] = 3
 ```
+
+In the `Annotated` form, put the default after `=`, not in the call: mypy
+reads a field with `default=` inside `Annotated` as required. Other options
+may stay in the call.
+
+`Annotated` is only for those cases. Where `[assignment]` comes from the
+`default`'s type, widen the annotation (`str | None`); where the chain or the
+annotation is wrong, fix it.
+
+mypy makes no check for a chain typed `Any` (`f.FilterMapper`,
+`f.FilterRepeater`, a bare `f.Required`). A module-level chain passed to the
+default slot needs an annotation (`text_chain: f.FilterChain[str] = ...`):
+mypy otherwise types a `|` of two filter classes as `types.UnionType` and
+reports `[call-overload]`.
 
 ## Validator ordering
 
 The chain runs as a pydantic **before**-validator: it sees the raw incoming
 value first, and its output is then validated/coerced against the field's
-annotated type. Two consequences:
+annotated type. Beside another `BeforeValidator`, the two forms differ: in
+`Annotated`, position decides (the rightmost runs first); in the default
+slot, a `BeforeValidator` in the annotation always runs before the chain.
+Two consequences:
 
 - A value the annotated type itself can't accept — even after the chain
   transforms it — fails with a plain pydantic error (`int_parsing`, etc.),
