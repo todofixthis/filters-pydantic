@@ -13,7 +13,7 @@ class PydanticModel[T_model: pydantic.BaseModel](BaseFilter[T_model]):
 
     Use inside a phx-filters chain to validate a nested structure via a
     full pydantic model, rather than field-by-field filters — e.g. nested
-    inside a ``FilterMapper``:
+    inside a ``FilterMapper``::
 
         f.Required | PydanticModel(Person)
 

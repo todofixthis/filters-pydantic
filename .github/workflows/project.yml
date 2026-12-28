@@ -27,10 +27,35 @@ env:
   UV_NO_DEFAULT_GROUPS: "1"
 
 jobs:
-  # Replace this placeholder with the project's own jobs.
-  placeholder:
+  # The test matrix in build.yml runs the pydantic that uv.lock holds, which
+  # the weekly lock refresh keeps near the newest. This job runs the suite on
+  # the oldest pydantic that pyproject.toml allows, so a change that needs a
+  # newer one fails here instead of in a user's project. On a failure, make
+  # the change work on the floor: raising the floor is the maintainer's call,
+  # and changes ADR 009.
+  #
+  # Keep LOWEST_PYDANTIC_VERSION in step with the pydantic floor in
+  # pyproject.toml, and LOWEST_PYTHON_VERSION on the oldest supported Python:
+  # an old pydantic has no wheels for a newer Python. pydantic 2.2 has none
+  # from Python 3.13 (2.8 is the first with them), so dropping Python 3.12
+  # means raising the floor too: stop and ask the maintainer.
+  lowest-pydantic:
     runs-on: ubuntu-latest
 
+    env:
+      LOWEST_PYDANTIC_VERSION: "2.2.0"
+      LOWEST_PYTHON_VERSION: "3.12"
+
     steps:
-      - name: Report no project jobs
-        run: echo "⏭️ No project-specific CI jobs."
+      - name: Clone repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.LOWEST_PYTHON_VERSION }}
+      - name: Run tests on the lowest pydantic
+        run: |
+          echo "▶️ Running the suite on pydantic ${LOWEST_PYDANTIC_VERSION} and Python ${LOWEST_PYTHON_VERSION}"
+          uv run --no-project --python "${LOWEST_PYTHON_VERSION}" --with "pydantic==${LOWEST_PYDANTIC_VERSION}" --with pytest --with-editable . pytest

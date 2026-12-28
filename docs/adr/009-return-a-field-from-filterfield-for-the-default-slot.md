@@ -203,9 +203,10 @@ that needs them inspects a `FilterRunner` directly.
   and rejects `None` at runtime.
 - The other `Field()` options pass through untyped, so mypy accepts a misspelt
   one, and pydantic only warns about it at runtime.
-- No test run uses the lowest pydantic this package allows, so the floor
-  rests on the checks made for this ADR. The tests pin the `Annotated` order
-  on the locked version only.
+- CI's `lowest-pydantic` job in `.github/workflows/project.yml` runs the test
+  suite on the lowest pydantic this package allows, so the tests pin the
+  `Annotated` order on the floor as well as on the locked version. Moving the
+  floor means moving that job's version with it.
 - The claims about type checking hold for mypy, which this project runs.
   pyright is unverified.
 - Tests keep the default's typing honest with a positive case,
