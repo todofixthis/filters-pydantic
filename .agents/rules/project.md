@@ -11,7 +11,9 @@ Every module declares `__all__` and imports explicitly, never with a wildcard. T
 
 - export it from `src/filters_pydantic/__init__.py` and add it to `__all__`;
 - if it subclasses `BaseFilter`, register it as a `filters.extensions` entry point in `pyproject.toml`, named after the class, and assert that it resolves in `test/test_entry_points.py`;
-- document it in `README.rst` and `docs/index.rst`, which hold this project's user docs. todofixthis/filters' docs don't cover this package.
+- document it in todofixthis/filters' `docs/pydantic.rst`, name it in the blurbs for this package in that repo's `README.rst`, `docs/index.rst` and `docs/extension_filters.rst`, and name it in the summary that this repo's `README.rst` and `docs/index.rst` both carry.
+
+The user guide is prose in todofixthis/filters' `docs/pydantic.rst`. Of the user guide, this repo's `README.rst` and `docs/index.rst` keep only the same summary, a link to the guide, and the thread-safety caution, which stays in both (ADR 005); their other sections are unaffected. Keep the caution's contents too: its `|` example and its two fixes. ADRs 005 and 009 describe more guide text in the README (the callable form for an expensive chain, safe reuse of one call's result, errors filed under a `FilterMapper`'s key, the type check's limits): the guide carries that text, so don't restore it to the README. A changed symbol needs the guide updated wherever the change shows there. Where this session doesn't have filters checked out, list the docs change under a "Docs for todofixthis/filters" heading in the PR description, and tell the person you're working with.
 
 In the template-owned `pyproject.toml`, this project's own content is the entry point, `[project]`'s dependencies, keywords and classifiers, the RUF012 ignore, and `[tool.uv]`'s `exclude-newer-package`. Edit them here and keep them through a template-update conflict.
 
